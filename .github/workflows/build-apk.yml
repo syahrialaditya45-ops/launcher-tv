@@ -31,7 +31,7 @@ jobs:
           java-version: "21"
 
       - name: Install dependencies
-        run: npm install
+        run: npm install --legacy-peer-deps
 
       - name: Build web assets
         run: npm run build
@@ -41,8 +41,8 @@ jobs:
           INPUT_URL: ${{ github.event.inputs.server_url }}
           VAR_URL: ${{ vars.LAYAR_SERVER_URL }}
         run: |
-          node -e '
-            const fs = require("fs");
+          node --input-type=module -e '
+            import fs from "fs";
             const cfg = JSON.parse(fs.readFileSync("capacitor.config.json", "utf8"));
             const url = (process.env.INPUT_URL || process.env.VAR_URL || "").trim();
             if (url) {
@@ -56,7 +56,7 @@ jobs:
 
       - name: Install Capacitor & add Android platform
         run: |
-          npm install --no-save @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7
+          npm install --no-save --legacy-peer-deps @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7
           if [ ! -d "android" ]; then
             npx cap add android
           fi
@@ -69,19 +69,17 @@ jobs:
           manifest_path = Path("android/app/src/main/AndroidManifest.xml")
           xml = manifest_path.read_text(encoding="utf-8")
 
-          # Add permissions and non-required TV hardware features
-          extra_head = """
-              <uses-permission android:name="android.permission.RECORD_AUDIO" />
-              <uses-permission android:name="android.permission.CAMERA" />
-              <uses-feature android:name="android.software.leanback" android:required="false" />
-              <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
-              <uses-feature android:name="android.hardware.microphone" android:required="false" />
-              <uses-feature android:name="android.hardware.camera" android:required="false" />
-          """
+          extra_head = "\n".join([
+              '    <uses-permission android:name="android.permission.RECORD_AUDIO" />',
+              '    <uses-permission android:name="android.permission.CAMERA" />',
+              '    <uses-feature android:name="android.software.leanback" android:required="false" />',
+              '    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />',
+              '    <uses-feature android:name="android.hardware.microphone" android:required="false" />',
+              '    <uses-feature android:name="android.hardware.camera" android:required="false" />',
+          ])
           if "android.software.leanback" not in xml:
-              xml = xml.replace("<application", extra_head + "\n    <application", 1)
+              xml = xml.replace("<application", extra_head + "\n\n    <application", 1)
 
-          # Force landscape on MainActivity
           if 'android:screenOrientation="landscape"' not in xml:
               xml = xml.replace(
                   'android:name=".MainActivity"',
@@ -89,7 +87,6 @@ jobs:
                   1,
               )
 
-          # Register HOME + DEFAULT + LEANBACK_LAUNCHER categories for Android TV launcher
           if "android.intent.category.HOME" not in xml:
               xml = xml.replace(
                   '<category android:name="android.intent.category.LAUNCHER" />',
@@ -104,11 +101,18 @@ jobs:
           print("Updated AndroidManifest.xml successfully")
           PY
 
+      - name: Accept Android SDK licenses
+        run: |
+          SDK_MANAGER="${ANDROID_HOME:-$ANDROID_SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager"
+          if [ -x "$SDK_MANAGER" ]; then
+            yes | "$SDK_MANAGER" --licenses >/dev/null 2>&1 || true
+          fi
+
       - name: Build Debug APK
         working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon
+          ./gradlew assembleDebug --no-daemon --stacktrace
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
