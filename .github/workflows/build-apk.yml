@@ -1,0 +1,118 @@
+name: Build Android TV APK
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+    inputs:
+      server_url:
+        description: "URL publik hasil Publish (opsional, agar API cuaca & suara Gemini aktif di TV)"
+        required: false
+        default: ""
+        type: string
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Build web assets
+        run: npm run build
+
+      - name: Configure Capacitor server URL (optional)
+        env:
+          INPUT_URL: ${{ github.event.inputs.server_url }}
+          VAR_URL: ${{ vars.LAYAR_SERVER_URL }}
+        run: |
+          node -e '
+            const fs = require("fs");
+            const cfg = JSON.parse(fs.readFileSync("capacitor.config.json", "utf8"));
+            const url = (process.env.INPUT_URL || process.env.VAR_URL || "").trim();
+            if (url) {
+              cfg.server = { url, cleartext: false };
+              console.log("Configured Capacitor server.url:", url);
+            } else {
+              console.log("No server_url provided; bundling local dist/ assets.");
+            }
+            fs.writeFileSync("capacitor.config.json", JSON.stringify(cfg, null, 2));
+          '
+
+      - name: Install Capacitor & add Android platform
+        run: |
+          npm install --no-save @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7
+          if [ ! -d "android" ]; then
+            npx cap add android
+          fi
+          npx cap sync android
+
+      - name: Configure AndroidManifest.xml for Android TV Launcher
+        run: |
+          python3 - << 'PY'
+          from pathlib import Path
+          manifest_path = Path("android/app/src/main/AndroidManifest.xml")
+          xml = manifest_path.read_text(encoding="utf-8")
+
+          # Add permissions and non-required TV hardware features
+          extra_head = """
+              <uses-permission android:name="android.permission.RECORD_AUDIO" />
+              <uses-permission android:name="android.permission.CAMERA" />
+              <uses-feature android:name="android.software.leanback" android:required="false" />
+              <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+              <uses-feature android:name="android.hardware.microphone" android:required="false" />
+              <uses-feature android:name="android.hardware.camera" android:required="false" />
+          """
+          if "android.software.leanback" not in xml:
+              xml = xml.replace("<application", extra_head + "\n    <application", 1)
+
+          # Force landscape on MainActivity
+          if 'android:screenOrientation="landscape"' not in xml:
+              xml = xml.replace(
+                  'android:name=".MainActivity"',
+                  'android:name=".MainActivity"\n            android:screenOrientation="landscape"',
+                  1,
+              )
+
+          # Register HOME + DEFAULT + LEANBACK_LAUNCHER categories for Android TV launcher
+          if "android.intent.category.HOME" not in xml:
+              xml = xml.replace(
+                  '<category android:name="android.intent.category.LAUNCHER" />',
+                  '<category android:name="android.intent.category.LAUNCHER" />\n'
+                  '                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />\n'
+                  '                <category android:name="android.intent.category.HOME" />\n'
+                  '                <category android:name="android.intent.category.DEFAULT" />',
+                  1,
+              )
+
+          manifest_path.write_text(xml, encoding="utf-8")
+          print("Updated AndroidManifest.xml successfully")
+          PY
+
+      - name: Build Debug APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: layar-tv-launcher-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error

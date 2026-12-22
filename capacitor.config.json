@@ -1,0 +1,9 @@
+{
+  "appId": "com.syahrial.layartv",
+  "appName": "Layar TV Launcher",
+  "webDir": "dist",
+  "android": {
+    "backgroundColor": "#09090B",
+    "allowMixedContent": false
+  }
+}

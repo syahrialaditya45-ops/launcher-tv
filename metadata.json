@@ -1,0 +1,6 @@
+{
+  "name": "Layar TV Launcher",
+  "description": "Launcher Android TV modern minimalis bebas iklan dengan kontrol remote responsif, profil keluarga, mode anak ber-PIN, asisten suara AI, smart home, deteksi mata penonton, laporan mingguan, mode tidur, dan screensaver yang dapat diedit.",
+  "requestFramePermissions": ["microphone", "camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
